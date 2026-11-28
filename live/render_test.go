@@ -1,11 +1,25 @@
 package live
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/depado/gorich/console"
 	"github.com/depado/gorich/segment"
 )
+
+func TestLiveRenderJoinsLinesWithCRLF(t *testing.T) {
+	lr := newLiveRender(console.Segments{{Text: "a\nb"}}, OverflowVisible)
+	c := console.New(console.WithForceTerminal(true), console.WithWidth(80))
+
+	var out strings.Builder
+	for _, seg := range lr.Render(c, c.Options()) {
+		out.WriteString(seg.Text)
+	}
+	if got, want := out.String(), "a\r\nb"; got != want {
+		t.Fatalf("rendered output = %q, want %q", got, want)
+	}
+}
 
 func TestLiveRenderPositionCursor(t *testing.T) {
 	lr := newLiveRender(nil, OverflowVisible)

@@ -150,8 +150,9 @@ func (l *Live) Stop() {
 	if l.transient && l.console.IsTerminal() {
 		l.console.WriteControl(l.liveRender.RestoreCursor())
 	} else {
-		// Move to next line after the live display
-		l.console.WriteString("\n") //nolint:errcheck // terminal output is fire-and-forget
+		// Move to next line after the live display. CRLF because raw mode (used
+		// by interactive prompts) disables the terminal's ONLCR translation.
+		l.console.WriteString("\r\n") //nolint:errcheck // terminal output is fire-and-forget
 	}
 }
 

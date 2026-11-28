@@ -46,7 +46,7 @@ func TestRenderTruncatesLabelNotMarker(t *testing.T) {
 	m := testModel(selectKind, []Item{{Label: "a very long label that overflows"}}, nil)
 	_, lines := renderTest(m, 20, 10, false, style.ColorSystemNone)
 
-	row := lines[2]
+	row := lines[1]
 	if got := plain(row); !strings.HasPrefix(got, "❯ ") {
 		t.Fatalf("row = %q, want cursor marker prefix", got)
 	}
@@ -59,7 +59,7 @@ func TestRenderCJKWidth(t *testing.T) {
 	m := testModel(selectKind, []Item{{Label: "日本語テスト"}}, nil)
 	_, lines := renderTest(m, 6, 10, false, style.ColorSystemNone)
 
-	row := lines[2]
+	row := lines[1]
 	if got := segment.TotalCellLength(row); got != 6 {
 		t.Fatalf("row width = %d, want 6", got)
 	}
@@ -154,9 +154,19 @@ func TestRenderNoColorHasNoANSI(t *testing.T) {
 func TestRenderMultiCount(t *testing.T) {
 	m := testModel(multiKind, []Item{{Label: "a"}, {Label: "b"}, {Label: "c"}},
 		func(c *config) { c.defaults = []int{0, 2} })
-	out, _ := renderTest(m, 40, 10, false, style.ColorSystemNone)
-	if !strings.Contains(out, "2 selected") {
-		t.Fatalf("output = %q, want selected count", out)
+	_, lines := renderTest(m, 40, 10, false, style.ColorSystemNone)
+	if got := plain(lines[0]); !strings.Contains(got, "2 selected") {
+		t.Fatalf("title = %q, want selected count", got)
+	}
+}
+
+func TestRenderNoHelpForSingleAndConfirm(t *testing.T) {
+	for _, k := range []kind{selectKind, confirmKind} {
+		m := testModel(k, []Item{{Label: "a"}}, nil)
+		out, _ := renderTest(m, 40, 10, false, style.ColorSystemNone)
+		if strings.Contains(out, "move") || strings.Contains(out, "quit") {
+			t.Fatalf("%v output = %q, want no help line", k, out)
+		}
 	}
 }
 

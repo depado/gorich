@@ -123,12 +123,13 @@ func (lr *liveRender) Render(c *console.Console, opts console.Options) []segment
 	lr.lastHeight = height
 	lr.lastWidth = width
 
-	// Reconstruct segments from lines (add newlines between)
+	// Reconstruct segments from lines. Use CRLF: raw-mode terminals have output
+	// post-processing (ONLCR) off, so a bare "\n" would not return to column 0.
 	var result []segment.Segment
 	for i, line := range lines {
 		result = append(result, line...)
 		if i < len(lines)-1 {
-			result = append(result, segment.Segment{Text: "\n"})
+			result = append(result, segment.Segment{Text: "\r\n"})
 		}
 	}
 

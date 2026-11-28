@@ -258,11 +258,11 @@ func (m *model) Render(c *console.Console, opts console.Options) []segment.Segme
 	}
 	ascii := opts.ASCIIOnly
 
-	lines := [][]segment.Segment{
-		m.titleLine(width),
-		m.helpLine(width, ascii),
-	}
+	lines := [][]segment.Segment{m.titleLine(width, ascii)}
 	if m.kind != confirmKind {
+		if m.kind == multiKind {
+			lines = append(lines, m.helpLine(width, ascii))
+		}
 		height := m.viewportHeight(opts.Size.Height)
 		start, end := m.visibleRange(height)
 		if start > 0 {
@@ -274,15 +274,6 @@ func (m *model) Render(c *console.Console, opts console.Options) []segment.Segme
 		if end < len(m.items) {
 			lines = append(lines, m.moreLine(width, "↓", "v", ascii, len(m.items)-end))
 		}
-	}
-	if m.kind == multiKind {
-		n := 0
-		for _, checked := range m.checked {
-			if checked {
-				n++
-			}
-		}
-		lines = append(lines, segmentLine(fmt.Sprintf("%d selected", n), &dimStyle, width))
 	}
 	if m.flash != "" {
 		lines = append(lines, segmentLine(m.flash, &flashStyle, width))
@@ -298,7 +289,7 @@ func (m *model) Render(c *console.Console, opts console.Options) []segment.Segme
 	return out
 }
 
-func (m *model) titleLine(width int) []segment.Segment {
+func (m *model) titleLine(width int, ascii bool) []segment.Segment {
 	line := []segment.Segment{segment.NewText("? ", &promptStyle)}
 	line = append(line, markup.Render(m.title)...)
 	if m.kind == confirmKind {
@@ -308,6 +299,19 @@ func (m *model) titleLine(width int) []segment.Segment {
 		}
 		line = append(line, segment.NewText(hint, &dimStyle))
 	}
+	if m.kind == multiKind {
+		n := 0
+		for _, checked := range m.checked {
+			if checked {
+				n++
+			}
+		}
+		sep := " · "
+		if ascii {
+			sep = " | "
+		}
+		line = append(line, segment.NewText(fmt.Sprintf("%s%d selected", sep, n), &dimStyle))
+	}
 	return segment.AdjustLineLength(line, width, false)
 }
 
@@ -316,15 +320,7 @@ func (m *model) helpLine(width int, ascii bool) []segment.Segment {
 	if ascii {
 		sep, up, down = " | ", "^", "v"
 	}
-	var text string
-	switch m.kind {
-	case multiKind:
-		text = fmt.Sprintf("%s/%s move%sSpace toggle%sa all%sEnter confirm%sq quit", up, down, sep, sep, sep, sep)
-	case confirmKind:
-		text = fmt.Sprintf("y/n choose%sEnter confirm%sq quit", sep, sep)
-	default:
-		text = fmt.Sprintf("%s/%s move%sEnter select%sq quit", up, down, sep, sep)
-	}
+	text := fmt.Sprintf("%s/%s move%sSpace toggle%sa all%sEnter confirm%sq quit", up, down, sep, sep, sep, sep)
 	return segmentLine(text, &dimStyle, width)
 }
 
