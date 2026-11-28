@@ -13,6 +13,42 @@ func TestNewUsesDefaultConsole(t *testing.T) {
 	}
 }
 
+func TestProgressFail(t *testing.T) {
+	p := New(WithDisable(true))
+	total := 10.0
+	id := p.AddTask("task", &total)
+	p.Advance(id, 4)
+	p.Fail(id, "failed task")
+
+	p.mu.Lock()
+	task := p.tasks[id]
+	p.mu.Unlock()
+
+	snap := task.Snapshot()
+	if !snap.Failed || !snap.Finished {
+		t.Fatalf("snapshot = %+v, want failed and finished", snap)
+	}
+	if snap.Completed != 4 {
+		t.Errorf("completed = %v, want 4", snap.Completed)
+	}
+	if snap.Description != "failed task" {
+		t.Errorf("description = %q, want %q", snap.Description, "failed task")
+	}
+}
+
+func TestSpinnerColumnFailed(t *testing.T) {
+	c := console.New(console.WithNoColor(true), console.WithForceTerminal(true))
+	segs := NewSpinnerColumn().Render(TaskSnapshot{Failed: true}, c, c.Options())
+
+	var text strings.Builder
+	for _, seg := range segs {
+		text.WriteString(seg.Text)
+	}
+	if got := text.String(); got != "x" {
+		t.Fatalf("failed spinner = %q, want %q", got, "x")
+	}
+}
+
 func TestProgressDoneIndeterminate(t *testing.T) {
 	p := New(WithDisable(true))
 

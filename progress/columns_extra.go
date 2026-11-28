@@ -18,6 +18,8 @@ type SpinnerColumn struct {
 	Style         *style.Style
 	FinishedText  string
 	FinishedStyle *style.Style
+	FailedText    string
+	FailedStyle   *style.Style
 	Speed         float64
 	mu            sync.Mutex
 	spinners      map[TaskID]*spinner.Spinner
@@ -30,6 +32,7 @@ func NewSpinnerColumn(opts ...func(*SpinnerColumn)) *SpinnerColumn {
 	sc := &SpinnerColumn{
 		SpinnerName:  "dots",
 		FinishedText: "✓",
+		FailedText:   "x",
 		Speed:        1.0,
 		spinners:     make(map[TaskID]*spinner.Spinner),
 		perTaskNames: make(map[TaskID]string),
@@ -77,8 +80,38 @@ func WithFinishedText(text string) func(*SpinnerColumn) {
 	}
 }
 
+// WithFailedText sets the text shown when a task fails.
+func WithFailedText(text string) func(*SpinnerColumn) {
+	return func(sc *SpinnerColumn) {
+		sc.FailedText = text
+	}
+}
+
+// WithFailedStyle sets the style for failed task text.
+func WithFailedStyle(s style.Style) func(*SpinnerColumn) {
+	return func(sc *SpinnerColumn) {
+		sc.FailedStyle = &s
+	}
+}
+
 // Render implements Column.
 func (sc *SpinnerColumn) Render(task TaskSnapshot, c *console.Console, opts console.Options) []segment.Segment {
+	if task.Failed {
+		fallback := style.Red
+		if sc.FailedStyle != nil {
+			fallback = *sc.FailedStyle
+		} else if sc.Style != nil {
+			fallback = *sc.Style
+		}
+		segs := markup.Render(sc.FailedText)
+		for i := range segs {
+			if segs[i].Style == nil {
+				segs[i].Style = &fallback
+			}
+		}
+		return segs
+	}
+
 	if task.Finished {
 		fallback := style.Green
 		if sc.FinishedStyle != nil {

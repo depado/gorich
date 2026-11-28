@@ -230,7 +230,7 @@ func (bc *BarColumn) Render(task TaskSnapshot, c *console.Console, opts console.
 		Pulse:         !task.Started,
 		AnimationTime: task.CurrentTime,
 		ASCIIOnly:     opts.ASCIIOnly,
-		Finished:      task.Finished,
+		Finished:      task.Finished && !task.Failed,
 		BackStyle:     bc.Style,
 		CompleteStyle: bc.CompleteStyle,
 		FinishedStyle: bc.FinishedStyle,

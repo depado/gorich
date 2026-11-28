@@ -74,6 +74,7 @@ type Task struct {
 	total          *float64 // nil = indeterminate
 	completed      float64
 	visible        bool
+	failed         bool
 	fields         map[string]any
 	startTime      *float64
 	stopTime       *float64
@@ -133,6 +134,7 @@ func (t *Task) Snapshot() TaskSnapshot {
 		Total:       t.total,
 		Completed:   t.completed,
 		Visible:     t.visible,
+		Failed:      t.failed,
 		Fields:      t.fields,
 		CurrentTime: now,
 	}
@@ -155,7 +157,9 @@ func (t *Task) Snapshot() TaskSnapshot {
 	}
 
 	// Finished state - either finishedTime is set, or completed >= total
-	if t.finishedTime != nil {
+	if t.failed {
+		snap.Finished = true
+	} else if t.finishedTime != nil {
 		snap.Finished = true
 		snap.FinishedTime = t.finishedTime
 		snap.FinishedSpeed = t.finishedSpeed
@@ -164,7 +168,13 @@ func (t *Task) Snapshot() TaskSnapshot {
 	}
 
 	// Speed calculation
-	speed := t.speedLocked(now)
+	var speed *float64
+	if t.failed {
+		speed = t.finishedSpeed
+		snap.FinishedSpeed = t.finishedSpeed
+	} else {
+		speed = t.speedLocked(now)
+	}
 	snap.Speed = speed
 
 	// Time remaining
@@ -271,8 +281,8 @@ func (t *Task) Advance(amount float64) {
 
 // checkFinished checks if the task is finished and records final state.
 func (t *Task) checkFinished(now float64) {
-	if t.finishedTime != nil {
-		return // Already finished
+	if t.finishedTime != nil || t.failed {
+		return // Already finished or failed
 	}
 	if t.total == nil || t.completed < *t.total {
 		return // Not finished
@@ -288,7 +298,7 @@ func (t *Task) Done(description ...string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if t.finishedTime != nil {
+	if t.finishedTime != nil || t.failed {
 		return
 	}
 
@@ -304,6 +314,24 @@ func (t *Task) Done(description ...string) {
 	}
 
 	t.recordFinish(now)
+}
+
+// Fail marks the task as failed without changing its progress. An optional
+// description can be passed to update the display text.
+func (t *Task) Fail(description ...string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.failed || t.finishedTime != nil {
+		return
+	}
+	t.failed = true
+	if len(description) > 0 {
+		t.description = description[0]
+	}
+	now := t.getTime()
+	t.stopTime = &now
+	t.finishedSpeed = t.speedLocked(now)
 }
 
 // recordFinish captures the finished time and speed, releasing lock after.
@@ -364,6 +392,7 @@ func (t *Task) Reset(start bool) {
 	t.stopTime = nil
 	t.finishedTime = nil
 	t.finishedSpeed = nil
+	t.failed = false
 	t.pausedTime = 0
 	t.pauseStartTime = nil
 	t.samples.clear()
@@ -398,6 +427,7 @@ type TaskSnapshot struct {
 	FinishedTime  *float64
 	Started       bool
 	Finished      bool
+	Failed        bool
 	Visible       bool
 	Fields        map[string]any
 	CurrentTime   float64

@@ -308,6 +308,19 @@ p.Done(task, "[green]Connected![/]")          // mark done + update description
 that haven't reached 100%, it also sets completed to total for a proper visual
 finish (green bar, checkmark in spinner, etc.).
 
+## Marking Tasks as Failed
+
+Mark a task as failed without advancing its progress:
+
+```go
+if err := download(...); err != nil {
+    p.Fail(task)   // red x, bar frozen where it stopped
+}
+```
+
+Failures are best reported after `p.Stop()`, so the message is printed once the
+live display is gone instead of being rendered around it.
+
 ## Sections
 
 By default all tasks share one column layout. Use **sections** to give groups of

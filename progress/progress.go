@@ -324,6 +324,18 @@ func (p *Progress) Done(taskID TaskID, description ...string) {
 	}
 }
 
+// Fail marks a task as failed without advancing its progress. An optional
+// description can be passed to update the display text.
+func (p *Progress) Fail(taskID TaskID, description ...string) {
+	p.mu.Lock()
+	task, ok := p.tasks[taskID]
+	p.mu.Unlock()
+
+	if ok {
+		task.Fail(description...)
+	}
+}
+
 // Refresh forces an immediate refresh.
 func (p *Progress) Refresh() {
 	p.mu.Lock()
