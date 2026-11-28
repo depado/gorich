@@ -39,6 +39,7 @@
   - [Footer, Sections & Box Styles](#footer-sections--box-styles)
   - [Flexible Widths](#flexible-widths)
 - [Spinners](#spinners)
+- [Prompts & Surveys](#prompts--surveys)
 - [API Reference](#api-reference)
   - [Progress](#progress)
   - [TaskUpdateConfig](#taskupdateconfig)
@@ -602,6 +603,58 @@ progress.NewSpinnerColumn(
 ```
 
 Available spinners: `dots`, `dots2`, `dots3`, `line`, `pipe`, `star`, `hamburger`, `growVertical`, `growHorizontal`, `balloon`, `noise`, `bounce`, `boxBounce`, `triangle`, `arc`, `circle`, `toggle`, `arrow`, `bouncingBar`, `bouncingBall`, `smiley`, `monkey`, `hearts`, `clock`, `earth`, `moon`, `runner`, `pong`, `shark`, and more.
+
+## Prompts & Surveys
+
+The `survey` package reads interactive choices from the terminal using raw mode,
+rendering through the same flicker-free `live` display as progress bars. It adds
+no module dependency: terminal handling uses the already-required
+`golang.org/x/term`.
+
+```go
+import "github.com/depado/gorich/survey"
+
+items := []survey.Item{
+    {Label: "[bold]Ubuntu Desktop[/]", Description: "26.04.1 · 6.0 GiB"},
+    {Label: "[bold]Debian DVD[/]", Description: "13.0 · 4.1 GiB"},
+    {Label: "Windows 11", Description: "unsupported", Disabled: true},
+}
+
+// MultiSelect returns selected indices in ascending display order.
+picked, err := survey.MultiSelect(ctx, "Select images to download",
+    items, survey.WithDefaults(0), survey.WithAllowEmpty(true))
+
+// Select returns one index.
+index, err := survey.Select(ctx, "Which image first?", items)
+
+// Confirm supports y/n keys and Enter for the default.
+ok, err := survey.Confirm(ctx, "Download now?", survey.WithDefault(true))
+```
+
+| Action         | Keys                                             |
+|----------------|--------------------------------------------------|
+| Move cursor    | `↑`/`k`, `↓`/`j`, Home/End, `g`/`G`              |
+| Toggle (multi) | `Space`                                          |
+| Toggle all     | `a`                                              |
+| Confirm        | `Enter`                                          |
+| Abort          | `q`, `Esc`, `Ctrl-C`, `Ctrl-D`                   |
+
+Options: `WithConsole`, `WithDefaults` (MultiSelect preselection),
+`WithDefault` (Confirm), `WithMaxVisible` (viewport rows, `0` derives from the
+terminal height), `WithAllowEmpty` (MultiSelect without a selection).
+
+`ErrNotTerminal` is returned immediately when stdin is not a terminal; fall back
+to flags or arguments in that case. `ErrAborted` is returned after the terminal
+is restored when the user aborts, so the caller can treat it as a cancel:
+
+```go
+if errors.Is(err, survey.ErrAborted) {
+    return nil // user canceled
+}
+```
+
+A context cancellation during a blocking read takes effect on the next key
+press. Run `go run ./example/survey` for a live demo.
 
 ## API Reference
 

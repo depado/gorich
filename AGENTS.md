@@ -7,6 +7,7 @@ GoRich is a Go port of Python's [Rich](https://github.com/Textualize/rich) libra
 - **Standalone Spinners** - Simple flicker-free spinners with `live.StartSpinner("text")` (no progress machinery needed)
 - **Progress Bars** - Flicker-free, customizable progress displays with multiple concurrent tasks, speed estimation, and various column types
 - **Tables** - Bordered tables with column styling, alignment, markup cells, row styles, footers, sections, and 19 box styles
+- **Prompts & Surveys** - Interactive `Select`, `MultiSelect` and `Confirm` prompts with raw-mode key handling
 
 ## Architecture
 
@@ -41,6 +42,13 @@ live/         <- Auto-refreshing terminal display
   ├── BlockDisplay (multi-block output with spinners)
   ├── Block (single block with status, output ring buffer)
   └── ActiveSpinner (standalone spinner via StartSpinner())
+        ↓
+survey/       <- Interactive prompts
+  ├── Select / MultiSelect / Confirm (public API)
+  ├── model (cursor, checkboxes, viewport, Renderable)
+  ├── key (escape-sequence decoding)
+  ├── tty (raw mode via x/term, keySource seam)
+  └── run (key loop driving Live with auto-refresh off)
         ↓
 console/      <- Terminal output engine
   ├── Console (terminal detection, color system)
@@ -85,6 +93,13 @@ for _, seg := range segments {
 - **Critical**: `console.Render()` releases its mutex before calling hooks - hooks may call back into Console methods
 - **Critical**: Release Progress mutex before calling into `Live.Start()`/`Live.Stop()` - they call back into `Progress.getRenderable()` which needs the mutex
 - Lock ordering: Console.mu must not be held when calling RenderHook methods
+
+### Interactive Prompts
+- `survey` owns raw mode: `term.MakeRaw` followed by `defer term.Restore` in `prompt`, before the key loop.
+- Input goes through the `keySource` seam. Tests use a slice-backed source and a buffer console; never a TTY, `script`, or a PTY package.
+- Rendering reuses `live.Live` with `WithAutoRefresh(false)`; the key loop calls `Refresh()`. Do not add a second frame renderer.
+- The model implements `console.Renderable`; with auto-refresh off only the input loop touches it, so it needs no mutex.
+- Lines are built from segments, not markup strings, so truncation respects styles and CJK widths.
 
 ### Speed Estimation
 - Uses a ring buffer of 1000 samples (see `sampleRing` in task.go)
@@ -221,6 +236,17 @@ When `padEdge=false`:
 - `BlockDisplay` - Multi-block output with spinners, ring buffers, and status tracking
 - `Block` - Single block with status (`BlockRunning`/`BlockSucceeded`/`BlockFailed`), output lines, spinner
 
+### survey/
+- `Select(ctx, title, items, opts...) (int, error)` - single choice, returns the item index
+- `MultiSelect(...) ([]int, error)` - returns checked indices in ascending display order
+- `Confirm(ctx, title, opts...) (bool, error)` - `y`/`n`, Enter accepts the default
+- `Item` - `Label` (markup), `Description` (dim suffix), `Disabled` (skipped by navigation/toggle)
+- Options: `WithConsole`, `WithDefaults`, `WithDefault`, `WithMaxVisible`, `WithAllowEmpty`
+- `ErrNotTerminal` - stdin is not a terminal; callers fall back to flags/args
+- `ErrAborted` - user pressed `q`, Esc, Ctrl-C or Ctrl-D after the terminal was restored
+- `keySource` (internal) - `Next() (Key, error)` seam; `ttyKeySource` owns raw mode, tests use a slice
+- `model` (internal) - cursor, checkboxes, viewport offset, flash message; implements `console.Renderable`
+
 ### console/
 - `Console` - Terminal output with detection (isatty, color system)
 - `Renderable` interface - `Render(c *Console, opts Options) []segment.Segment`
@@ -284,6 +310,7 @@ go run ./example/progress/  # Progress bar demo
 go run ./example/print/     # Rich print demo
 go run ./example/table/     # Table demo
 go run ./example/spinners/  # Spinner demo (progress-based + standalone)
+go run ./example/survey/    # Interactive prompt demo (needs a TTY)
 ```
 
 ### Testing Table Rendering
