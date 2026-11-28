@@ -105,6 +105,16 @@ func New(opts ...Option) *Console {
 	return c
 }
 
+// defaultConsole is the shared stdout console. Subpackages (progress, survey,
+// spinner) use it by default so package-level printing and live displays share
+// the same render hooks.
+var defaultConsole = New()
+
+// Default returns the shared stdout console.
+func Default() *Console {
+	return defaultConsole
+}
+
 func (c *Console) detectTerminal() {
 	// Check if output is a terminal
 	if c.forceTerminal != nil {
@@ -282,6 +292,11 @@ func (c *Console) PopRenderHook() RenderHook {
 
 // Render renders a Renderable to the console.
 func (c *Console) Render(r Renderable) {
+	c.render([]Renderable{r}) //nolint:errcheck // terminal output is fire-and-forget
+}
+
+// render applies render hooks, renders the result and writes it atomically.
+func (c *Console) render(renderables []Renderable) error {
 	// Read all state we need while holding the lock
 	c.mu.Lock()
 	colorSys := c.colorSystem
@@ -303,7 +318,6 @@ func (c *Console) Render(r Renderable) {
 	// This is critical: hooks like Live.ProcessRenderables may call back into
 	// Console methods (IsTerminal, Options, etc.) which would deadlock if we
 	// held the lock here.
-	renderables := []Renderable{r}
 	for _, hook := range hooks {
 		renderables = hook.ProcessRenderables(renderables)
 	}
@@ -324,8 +338,9 @@ func (c *Console) Render(r Renderable) {
 
 	// Write atomically (re-acquire lock for the write only)
 	c.mu.Lock()
-	out.Write([]byte(output.String())) //nolint:errcheck // terminal output is fire-and-forget
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	_, err := out.Write([]byte(output.String()))
+	return err
 }
 
 // RenderLines renders a Renderable into lines of segments.
@@ -337,31 +352,18 @@ func (c *Console) RenderLines(r Renderable, opts Options) [][]segment.Segment {
 
 // PrintSegments writes segments directly to the console.
 func (c *Console) PrintSegments(segments []segment.Segment) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	colorSys := c.colorSystem
-	if c.noColor {
-		colorSys = style.ColorSystemNone
-	}
-
-	var output strings.Builder
-	for _, seg := range segments {
-		output.WriteString(seg.Render(colorSys))
-	}
-	output.WriteString("\n")
-
-	c.out.Write([]byte(output.String())) //nolint:errcheck // terminal output is fire-and-forget
+	c.print(append(segments, segment.Segment{Text: "\n"}))
 }
 
-// Write writes raw bytes to the console (implements io.Writer).
+// Write writes raw bytes to the console (implements io.Writer). Output goes
+// through the render hooks so it is committed above an active live display.
 func (c *Console) Write(p []byte) (n int, err error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.out.Write(p)
+	err = c.render([]Renderable{Segments{{Text: string(p)}}})
+	return len(p), err
 }
 
-// WriteString writes a raw string to the console.
+// WriteString writes a raw string to the console, bypassing render hooks.
+// Use Print/Println for output that must appear above an active live display.
 func (c *Console) WriteString(s string) (n int, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

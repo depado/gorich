@@ -91,7 +91,7 @@ func StartSpinner(text string, opts ...ActiveSpinnerOption) *ActiveSpinner {
 		opt(a)
 	}
 	if a.console == nil {
-		a.console = console.New()
+		a.console = console.Default()
 	}
 
 	a.spin = spinner.New(a.name).WithSpeed(a.speed)

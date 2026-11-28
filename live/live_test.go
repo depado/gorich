@@ -1,7 +1,10 @@
 package live
 
 import (
+	"bytes"
 	"context"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -86,5 +89,56 @@ func TestLiveTransient(t *testing.T) {
 	l := New(c, &dummyRenderable{}, WithAutoRefresh(false), WithTransient(true))
 	ctx := context.Background()
 	l.Start(ctx)
+	l.Stop()
+}
+
+func TestLivePrintCommitsAboveDisplay(t *testing.T) {
+	var buf bytes.Buffer
+	c := console.New(
+		console.WithWriter(&buf),
+		console.WithNoColor(true),
+		console.WithForceTerminal(true),
+		console.WithWidth(80),
+	)
+	l := New(c, console.Segments{{Text: "bar"}}, WithAutoRefresh(false))
+	l.Start(context.Background())
+
+	c.Println("hello")
+	if _, err := c.Write([]byte("log line\n")); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	l.Stop()
+
+	out := buf.String()
+	for _, want := range []string{"hello\r\nbar", "log line\r\nbar"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output = %q, want %q", out, want)
+		}
+	}
+	if strings.Contains(out, "barhello") || strings.Contains(out, "barlog line") {
+		t.Fatalf("message was not committed above the display: %q", out)
+	}
+}
+
+func TestLiveConcurrentPrint(t *testing.T) {
+	var buf bytes.Buffer
+	c := console.New(
+		console.WithWriter(&buf),
+		console.WithNoColor(true),
+		console.WithForceTerminal(true),
+		console.WithWidth(80),
+	)
+	l := New(c, console.Segments{{Text: "bar"}}, WithAutoRefresh(true), WithRefreshRate(100))
+	l.Start(context.Background())
+
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.Println("msg")
+		}()
+	}
+	wg.Wait()
 	l.Stop()
 }

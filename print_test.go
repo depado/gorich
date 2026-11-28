@@ -8,6 +8,12 @@ import (
 	"github.com/depado/gorich/style"
 )
 
+func TestDefaultConsoleShared(t *testing.T) {
+	if Console() != console.Default() {
+		t.Fatal("gorich.Console() and console.Default() must be the same instance")
+	}
+}
+
 func TestSprintf(t *testing.T) {
 	c := console.New(console.WithNoColor(true), console.WithForceTerminal(true))
 

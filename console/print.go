@@ -17,11 +17,7 @@ import (
 //
 //	console.Print("[bold]Hello[/] [red]World[/]")
 func (c *Console) Print(args ...any) {
-	var parts []string
-	for _, arg := range args {
-		parts = append(parts, fmt.Sprint(arg))
-	}
-	c.Printf("%s", strings.Join(parts, " "))
+	c.print(markup.Render(joinArgs(args)))
 }
 
 // Println prints Rich-style markup to the console with a trailing newline.
@@ -31,11 +27,7 @@ func (c *Console) Print(args ...any) {
 //	console.Println("[bold]Hello[/] [red]World[/]")
 //	console.Println("[italic green]Success![/]")
 func (c *Console) Println(args ...any) {
-	var parts []string
-	for _, arg := range args {
-		parts = append(parts, fmt.Sprint(arg))
-	}
-	c.Printf("%s\n", strings.Join(parts, " "))
+	c.print(append(markup.Render(joinArgs(args)), segment.Segment{Text: "\n"}))
 }
 
 // Printf prints formatted Rich-style markup to the console without a trailing newline.
@@ -44,10 +36,21 @@ func (c *Console) Println(args ...any) {
 //
 //	console.Printf("[bold]Count:[/] %d\n", count)
 func (c *Console) Printf(format string, args ...any) {
-	out := c.Sprintf(format, args...)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.out.Write([]byte(out)) //nolint:errcheck // terminal output is fire-and-forget
+	c.print(markup.Render(fmt.Sprintf(format, args...)))
+}
+
+// print renders segments through the hook pipeline, so output is committed
+// above an active live display instead of overwriting it.
+func (c *Console) print(segments []segment.Segment) {
+	c.render([]Renderable{Segments(segments)}) //nolint:errcheck // terminal output is fire-and-forget
+}
+
+func joinArgs(args []any) string {
+	parts := make([]string, len(args))
+	for i, arg := range args {
+		parts[i] = fmt.Sprint(arg)
+	}
+	return strings.Join(parts, " ")
 }
 
 // Sprint renders Rich-style markup args and returns the resulting ANSI string.
@@ -57,11 +60,7 @@ func (c *Console) Printf(format string, args ...any) {
 //
 //	s := console.Sprint("[bold]Hello[/] [red]World[/]")
 func (c *Console) Sprint(args ...any) string {
-	var parts []string
-	for _, arg := range args {
-		parts = append(parts, fmt.Sprint(arg))
-	}
-	return c.Sprintf("%s", strings.Join(parts, " "))
+	return c.Sprintf("%s", joinArgs(args))
 }
 
 // Sprintf renders formatted Rich-style markup and returns the resulting ANSI string.
@@ -91,60 +90,14 @@ func (c *Console) Sprintf(format string, args ...any) string {
 
 // PrintMarkup prints pre-parsed markup segments.
 func (c *Console) PrintMarkup(text markup.Text) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	segments := text.Render()
-
-	colorSys := c.colorSystem
-	if c.noColor {
-		colorSys = style.ColorSystemNone
-	}
-
-	var output strings.Builder
-	for _, seg := range segments {
-		output.WriteString(seg.Render(colorSys))
-	}
-	output.WriteString("\n")
-
-	c.out.Write([]byte(output.String())) //nolint:errcheck // terminal output is fire-and-forget
+	c.print(append(text.Render(), segment.Segment{Text: "\n"}))
 }
 
 // Log prints with a timestamp prefix (like Rich's console.log).
 func (c *Console) Log(args ...any) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	// Build the output string
-	var parts []string
-	for _, arg := range args {
-		parts = append(parts, fmt.Sprint(arg))
-	}
-	text := strings.Join(parts, " ")
-
-	// Parse markup and render
-	segments := markup.Render(text)
-
-	// Convert to ANSI string
-	colorSys := c.colorSystem
-	if c.noColor {
-		colorSys = style.ColorSystemNone
-	}
-
-	var output strings.Builder
-
-	// Add timestamp in dim style
-	output.WriteString(segment.Segment{
-		Text:  "[" + currentTime() + "] ",
-		Style: nil, // Could add dim style here
-	}.Render(colorSys))
-
-	for _, seg := range segments {
-		output.WriteString(seg.Render(colorSys))
-	}
-	output.WriteString("\n")
-
-	c.out.Write([]byte(output.String())) //nolint:errcheck // terminal output is fire-and-forget
+	segments := []segment.Segment{{Text: "[" + currentTime() + "] "}}
+	segments = append(segments, markup.Render(joinArgs(args))...)
+	c.print(append(segments, segment.Segment{Text: "\n"}))
 }
 
 func currentTime() string {
@@ -180,84 +133,57 @@ func WithTitleStyle(s string) RuleOption {
 
 // Rule prints a horizontal rule with optional title.
 func (c *Console) Rule(title string, opts ...RuleOption) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	cfg := &ruleConfig{}
 	for _, opt := range opts {
 		opt(cfg)
 	}
 
-	width := c.width
-	if width <= 0 {
-		width = 80
-	}
-
-	colorSys := c.colorSystem
-	if c.noColor {
-		colorSys = style.ColorSystemNone
-	}
-
-	var output strings.Builder
+	width := c.Width()
 
 	// Helper to get style pointer for segments
 	var ruleStyle *style.Style
 	if cfg.hasStyle {
 		ruleStyle = &cfg.style
 	}
+	withTitleStyle := func(seg segment.Segment) segment.Segment {
+		if cfg.hasTitle {
+			combined := cfg.titleStyle
+			if seg.Style != nil {
+				combined = cfg.titleStyle.Add(*seg.Style)
+			}
+			seg.Style = &combined
+		}
+		return seg
+	}
 
+	var segments []segment.Segment
 	if title == "" {
-		seg := segment.Segment{Text: strings.Repeat("─", width), Style: ruleStyle}
-		output.WriteString(seg.Render(colorSys))
+		segments = append(segments, segment.Segment{Text: strings.Repeat("─", width), Style: ruleStyle})
 	} else {
 		// Parse markup in title and get visible length
 		titleSegments := markup.Render(title)
-		titleLen := 0
+		titleLen := 2 // space on each side
 		for _, seg := range titleSegments {
 			titleLen += cells.Len(seg.Text)
 		}
-		titleLen += 2 // space on each side
 
 		if titleLen >= width-4 {
 			// Title too long, just render it
 			for _, seg := range titleSegments {
-				if cfg.hasTitle {
-					combined := cfg.titleStyle
-					if seg.Style != nil {
-						combined = cfg.titleStyle.Add(*seg.Style)
-					}
-					seg.Style = &combined
-				}
-				output.WriteString(seg.Render(colorSys))
+				segments = append(segments, withTitleStyle(seg))
 			}
 		} else {
 			leftLen := (width - titleLen) / 2
 			rightLen := width - titleLen - leftLen
 
-			// Left rule
-			leftSeg := segment.Segment{Text: strings.Repeat("─", leftLen), Style: ruleStyle}
-			output.WriteString(leftSeg.Render(colorSys))
-
-			// Space + title + space
-			output.WriteString(" ")
+			segments = append(segments, segment.Segment{Text: strings.Repeat("─", leftLen), Style: ruleStyle})
+			segments = append(segments, segment.Segment{Text: " "})
 			for _, seg := range titleSegments {
-				if cfg.hasTitle {
-					combined := cfg.titleStyle
-					if seg.Style != nil {
-						combined = cfg.titleStyle.Add(*seg.Style)
-					}
-					seg.Style = &combined
-				}
-				output.WriteString(seg.Render(colorSys))
+				segments = append(segments, withTitleStyle(seg))
 			}
-			output.WriteString(" ")
-
-			// Right rule
-			rightSeg := segment.Segment{Text: strings.Repeat("─", rightLen), Style: ruleStyle}
-			output.WriteString(rightSeg.Render(colorSys))
+			segments = append(segments, segment.Segment{Text: " "})
+			segments = append(segments, segment.Segment{Text: strings.Repeat("─", rightLen), Style: ruleStyle})
 		}
 	}
-	output.WriteString("\n")
-
-	c.out.Write([]byte(output.String())) //nolint:errcheck // terminal output is fire-and-forget
+	c.print(append(segments, segment.Segment{Text: "\n"}))
 }

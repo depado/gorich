@@ -7,6 +7,12 @@ import (
 	"github.com/depado/gorich/console"
 )
 
+func TestNewUsesDefaultConsole(t *testing.T) {
+	if got := New().console; got != console.Default() {
+		t.Fatal("New should use console.Default()")
+	}
+}
+
 func TestProgressDoneIndeterminate(t *testing.T) {
 	p := New(WithDisable(true))
 

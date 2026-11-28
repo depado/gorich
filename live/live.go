@@ -111,8 +111,11 @@ func (l *Live) Start(ctx context.Context) {
 	// Register as render hook
 	l.console.PushRenderHook(l)
 
-	// Initial render
+	// Initial render. Hold l.mu so a concurrent print cannot race with the
+	// shape tracking in liveRender.
+	l.mu.Lock()
 	l.refresh()
+	l.mu.Unlock()
 }
 
 // Stop ends the live display.
@@ -275,7 +278,7 @@ func (l *Live) ProcessRenderables(renderables []console.Renderable) []console.Re
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if !isTerminal {
+	if !isTerminal || !l.started {
 		return renderables
 	}
 
@@ -293,11 +296,35 @@ func (l *Live) ProcessRenderables(renderables []console.Renderable) []console.Re
 		result = append(result, console.ControlRenderable{Control: posCtrl})
 	}
 
-	result = append(result, renderables...)
-	result = append(result, l.liveRender)
+	// Normalize newlines in committed output: raw mode (interactive prompts)
+	// disables ONLCR, so a bare "\n" would not return to column 0.
+	for _, r := range renderables {
+		result = append(result, crlfRenderable{r})
+	}
+
+	// Render the live area now, while l.mu is held, so a concurrent refresh
+	// cannot race with the shape tracked by liveRender.
+	liveSegments := l.liveRender.Render(l.console, l.console.Options())
+	result = append(result, console.Segments(liveSegments))
 	result = append(result, console.ControlRenderable{Control: segment.EndSyncUpdate()})
 
 	return result
+}
+
+// crlfRenderable normalizes newlines in output committed above the live area.
+type crlfRenderable struct{ console.Renderable }
+
+func (r crlfRenderable) Render(c *console.Console, opts console.Options) []segment.Segment {
+	segments := r.Renderable.Render(c, opts)
+	out := make([]segment.Segment, len(segments))
+	for i, seg := range segments {
+		out[i] = seg
+		if !seg.IsControl() {
+			text := strings.ReplaceAll(seg.Text, "\r\n", "\n")
+			out[i].Text = strings.ReplaceAll(text, "\n", "\r\n")
+		}
+	}
+	return out
 }
 
 // isStarted returns whether the live display is running.

@@ -104,7 +104,7 @@ func New(opts ...Option) *Progress {
 	}
 
 	if p.console == nil {
-		p.console = console.New()
+		p.console = console.Default()
 	}
 
 	if len(p.sections[0].columns) == 0 {

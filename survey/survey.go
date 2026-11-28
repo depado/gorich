@@ -37,7 +37,7 @@ type config struct {
 	allowEmpty bool
 }
 
-// WithConsole sets the output console. Defaults to console.New().
+// WithConsole sets the output console. Defaults to console.Default().
 func WithConsole(c *console.Console) Option {
 	return func(cfg *config) { cfg.console = c }
 }
@@ -110,7 +110,7 @@ func Confirm(ctx context.Context, title string, opts ...Option) (bool, error) {
 }
 
 func newConfig(opts []Option) *config {
-	cfg := &config{console: console.New()}
+	cfg := &config{console: console.Default()}
 	for _, opt := range opts {
 		opt(cfg)
 	}

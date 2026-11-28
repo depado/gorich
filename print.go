@@ -15,7 +15,7 @@ import (
 )
 
 // defaultConsole is the shared console for package-level functions.
-var defaultConsole = console.New()
+var defaultConsole = console.Default()
 
 // Print prints Rich-style markup to stdout without a trailing newline.
 //
