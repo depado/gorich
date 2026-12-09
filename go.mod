@@ -3,7 +3,7 @@ module github.com/depado/gorich
 go 1.26.1
 
 require (
-	github.com/mattn/go-runewidth v0.0.31
+	github.com/mattn/go-runewidth v0.0.32
 	golang.org/x/term v0.48.0
 )
 
